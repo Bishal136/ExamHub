@@ -1,0 +1,361 @@
+
+## System Design Overview
+
+### Core Concept
+A competitive question-solving platform where:
+- 4+ students compete to solve questions
+- Rankings: 1st, 2nd, 3rd positions
+- Timed solving sessions
+- Science students (Class 11-12) focused
+
+---
+
+## System Architecture Design
+
+### 1. **Frontend Architecture (React JS + Tailwind CSS)**
+
+```javascript
+// Project Structure
+src/
+├── components/
+│   ├── common/
+│   │   ├── Header.jsx
+│   │   ├── Timer.jsx
+│   │   ├── LeaderBoard.jsx
+│   │   └── Navigation.jsx
+│   ├── student/
+│   │   ├── Dashboard.jsx
+│   │   ├── QuestionRoom.jsx
+│   │   ├── SolvePanel.jsx
+│   │   └── Profile.jsx
+│   ├── admin/
+│   │   ├── QuestionManagement.jsx
+│   │   └── ResultManagement.jsx
+│   └── auth/
+│       ├── Login.jsx
+│       └── Register.jsx
+├── pages/
+├── hooks/
+├── context/
+├── services/
+└── utils/
+```
+
+### 2. **Key Components Design**
+
+```javascript
+// Timer Component
+const Timer = ({ duration, onTimeUp }) => {
+  // Countdown timer for solving
+  // Visual warning when time running low
+}
+
+// Question Room Component
+const QuestionRoom = () => {
+  // Show question
+  // 4+ student slots
+  // Real-time status of each solver
+  // Submit answer functionality
+}
+
+// Leaderboard Component  
+const LeaderBoard = () => {
+  // Show 1st, 2nd, 3rd positions
+  // Points system
+  // Time taken display
+}
+```
+
+---
+
+## 3. **Backend Architecture (Node.js + Express.js + MongoDB)**
+
+### Database Schema Design
+
+```javascript
+// User Model
+const UserSchema = {
+  name: String,
+  email: String,
+  password: String, // hashed
+  class: String, // 11th or 12th
+  group: String, // Science
+  points: Number,
+  rank: Number,
+  totalSolved: Number,
+  avatar: String,
+  createdAt: Date
+}
+
+// Question Model
+const QuestionSchema = {
+  title: String,
+  description: String,
+  subject: String, // Physics, Chemistry, Biology, Math,ICT
+  chapter: String,
+  difficulty: String, // Easy, Medium, Hard
+  timeLimit: Number, // seconds
+  correctAnswer: String,
+  options: [String],
+  tags: [String],
+  createdBy: ObjectId
+}
+
+// Session Model (Question Room)
+const SessionSchema = {
+  questionId: ObjectId,
+  students: [{
+    studentId: ObjectId,
+    answer: String,
+    isCorrect: Boolean,
+    solvedAt: Date,
+    timeTaken: Number,
+    rank: Number // 1,2,3 or null
+  }],
+  status: String, // waiting, active, completed
+  maxStudents: Number, // 4
+  startedAt: Date,
+  completedAt: Date
+}
+
+// Leaderboard Model
+const LeaderboardSchema = {
+  userId: ObjectId,
+  weekly: {
+    points: Number,
+    rank: Number,
+    solved: Number
+  },
+  monthly: {
+    points: Number,
+    rank: Number, 
+    solved: Number
+  },
+  allTime: {
+    points: Number,
+    rank: Number,
+    solved: Number
+  }
+}
+```
+
+### API Routes Design
+
+```javascript
+// API Routes Structure
+routes/
+├── authRoutes.js
+│   ├── POST /api/auth/register
+│   ├── POST /api/auth/login
+│   └── POST /api/auth/logout
+├── questionRoutes.js
+│   ├── GET /api/questions
+│   ├── POST /api/questions
+│   ├── GET /api/questions/:id
+│   └── GET /api/questions/subject/:subject
+├── sessionRoutes.js
+│   ├── POST /api/sessions/create
+│   ├── POST /api/sessions/join/:sessionId
+│   ├── POST /api/sessions/submit/:sessionId
+│   ├── GET /api/sessions/active
+│   └── GET /api/sessions/results/:sessionId
+├── leaderboardRoutes.js
+│   ├── GET /api/leaderboard/weekly
+│   ├── GET /api/leaderboard/monthly
+│   └── GET /api/leaderboard/alltime
+└── userRoutes.js
+    ├── GET /api/users/profile
+    ├── PUT /api/users/profile
+    └── GET /api/users/stats
+```
+
+---
+
+## 4. **WebSocket Integration for Real-time Features**
+
+```javascript
+// Socket Events
+const SocketEvents = {
+  // Client to Server
+  JOIN_SESSION: 'join_session',
+  LEAVE_SESSION: 'leave_session',
+  SUBMIT_ANSWER: 'submit_answer',
+  GET_LEADERBOARD: 'get_leaderboard',
+  
+  // Server to Client
+  SESSION_UPDATE: 'session_update',
+  ANSWER_RESULT: 'answer_result',
+  LEADERBOARD_UPDATE: 'leaderboard_update',
+  SESSION_COMPLETE: 'session_complete',
+  ERROR: 'error'
+}
+```
+
+---
+
+## 5. **Core Business Logic Flow**
+
+```javascript
+// Session Flow Controller
+class SessionController {
+  async createSession(questionId) {
+    // 1. Get random question
+    // 2. Create session with 4 slots
+    // 3. Set timer
+    // 4. Wait for students to join
+  }
+  
+  async handleAnswerSubmission(sessionId, userId, answer) {
+    // 1. Validate answer
+    // 2. Calculate time taken
+    // 3. Assign rank if correct
+    // 4. Update session
+    // 5. Broadcast results
+  }
+  
+  async calculateRankings(sessionId) {
+    // 1. Sort by correctness first
+    // 2. Then by time taken
+    // 3. Assign 1st, 2nd, 3rd
+    // 4. Award points
+  }
+}
+```
+
+---
+
+## 6. **Points System Design**
+
+```javascript
+const PointsSystem = {
+  FIRST_PLACE: 100,
+  SECOND_PLACE: 70,
+  THIRD_PLACE: 50,
+  PARTICIPATION: 10,
+  STREAK_BONUS: 20, // If solved correctly 3 times in a row
+  SPEED_BONUS: 15 // If solved within 50% of time limit
+}
+```
+
+---
+
+## 7. **Frontend State Management**
+
+```javascript
+// Context for global state
+const AppContext = createContext();
+
+const AppProvider = ({ children }) => {
+  const [user, setUser] = useState(null);
+  const [activeSession, setActiveSession] = useState(null);
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [socket, setSocket] = useState(null);
+  
+  // Socket connection management
+  // Session management
+  // Leaderboard real-time updates
+}
+```
+
+---
+
+## 8. **Security Considerations**
+
+```javascript
+// Security Middleware
+const securityConfig = {
+  // JWT Authentication
+  jwtExpiry: '7d',
+  
+  // Rate Limiting
+  rateLimit: {
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 100 // limit each IP to 100 requests
+  },
+  
+  // Answer Protection
+  encryptAnswers: true,
+  
+  // Session Security
+  preventMultipleSessions: true,
+  
+  // CORS
+  corsOrigin: process.env.FRONTEND_URL
+}
+```
+
+---
+
+## 9. **Deployment Architecture**
+
+```yaml
+# docker-compose.yml structure
+services:
+  frontend:
+    build: ./client
+    ports: ["3000:3000"]
+    
+  backend:
+    build: ./server
+    ports: ["5000:5000"]
+    depends_on: [mongodb, redis]
+    
+  mongodb:
+    image: mongo:latest
+    volumes: [mongodb_data:/data/db]
+    
+  redis:
+    image: redis:alpine
+    # For socket.io pub/sub
+    
+  nginx:
+    image: nginx:alpine
+    # Reverse proxy
+```
+
+---
+
+## 10. **Sample Response Formats**
+
+```javascript
+// Session creation response
+{
+  "success": true,
+  "session": {
+    "id": "session_123",
+    "question": {
+      "id": "q456",
+      "title": "অক্সিজেনের আণবিক ওজন কত?",
+      "subject": "Chemistry",
+      "timeLimit": 300
+    },
+    "slots": {
+      "filled": 2,
+      "total": 4,
+      "students": [
+        { "id": "user1", "name": "রাফি", "status": "solving" },
+        { "id": "user2", "name": "নাদিয়া", "status": "waiting" }
+      ]
+    }
+  }
+}
+
+// Leaderboard response
+{
+  "success": true,
+  "leaderboard": [
+    {
+      "rank": 1,
+      "student": { "name": "আরিফ", "class": "12th" },
+      "points": 850,
+      "solved": 12,
+      "avgTime": "45s"
+    },
+    // ... more entries
+  ]
+}
+```
+
+This is a comprehensive system design for your question-solving platform. Would you like me to elaborate on any specific component or provide the actual code implementation for any part?
+
+Iam install react and tailwind in app folder and server is server folder
