@@ -88,26 +88,48 @@ export const initSocket = (server) => {
 
         console.log(`Student ${userName} voluntarily left room ${sessionId}`);
 
-        const session = await Session.findById(sessionId);
-        if (session && (session.status === 'waiting' || session.status === 'countdown')) {
-          // Remove student from DB list
+        const session = await Session.findById(sessionId).populate('questionId');
+        if (!session) return;
+
+        if (session.status === 'waiting' || session.status === 'countdown') {
+          // Pre-game: safe to fully remove the student
           session.students = session.students.filter(s => s.studentId.toString() !== userId.toString());
 
           if (session.students.length === 0) {
-            // Delete session if empty
             await Session.findByIdAndDelete(sessionId);
             cleanupSessionTimers(sessionId);
           } else {
-            // If countdown is active and count falls below 2, revert to waiting
             if (session.status === 'countdown' && session.students.length < 2) {
               session.status = 'waiting';
               cleanupCountdown(sessionId);
-              io.to(sessionId).emit('error', { message: 'পর্যাপ্ত প্রতিযোগী না থাকায় কাউন্টডাউন বাতিল হয়েছে।' });
+              io.to(sessionId).emit('error', { message: 'পর্যাপ্ত প্রতিযোগী না থাকায় কাউন্টডাউন বাতিল হয়েছে।' });
             }
-
             await session.save();
             const updatedSession = await Session.findById(sessionId).populate('questionId');
             io.to(sessionId).emit('player_left', { playerName: userName, remainingPlayers: session.students.length });
+            io.to(sessionId).emit('session_update', updatedSession);
+          }
+
+        } else if (session.status === 'active') {
+          // ── FIX: Never remove a player during active session ──────────────
+          // Mark them as forfeited so every() check still covers all original players.
+          const studentIdx = session.students.findIndex(s => s.studentId.toString() === userId.toString());
+          if (studentIdx !== -1 && !session.students[studentIdx].answer) {
+            session.students[studentIdx].answer    = '[Left]';
+            session.students[studentIdx].isCorrect = false;
+            session.students[studentIdx].timeTaken = session.questionId?.timeLimit || 60;
+            await session.save();
+          }
+
+          io.to(sessionId).emit('player_left', { playerName: userName, remainingPlayers: session.students.filter(s => s.answer !== '[Left]' && s.answer !== '[Disconnected]').length });
+
+          // If all remaining players have now answered/forfeited, complete the session
+          const allDone = session.students.every(s => s.answer !== '');
+          if (allDone) {
+            cleanupActiveTimer(sessionId);
+            await completeSession(session, io);
+          } else {
+            const updatedSession = await Session.findById(sessionId).populate('questionId');
             io.to(sessionId).emit('session_update', updatedSession);
           }
         }
@@ -157,33 +179,55 @@ export const initSocket = (server) => {
             console.log(`Grace period expired for Student: ${userName} (${userId})`);
             disconnectTimeouts.delete(userId.toString());
 
-            const freshSession = await Session.findById(sessionId);
+            const freshSession = await Session.findById(sessionId).populate('questionId');
             if (!freshSession) return;
 
-            // Remove or mark student as inactive
-            freshSession.students = freshSession.students.filter(s => s.studentId.toString() !== userId.toString());
+            if (freshSession.status === 'waiting' || freshSession.status === 'countdown') {
+              // Pre-game: safe to fully remove the student
+              freshSession.students = freshSession.students.filter(s => s.studentId.toString() !== userId.toString());
 
-            if (freshSession.students.length === 0) {
-              await Session.findByIdAndDelete(sessionId);
-              cleanupSessionTimers(sessionId);
-              return;
+              if (freshSession.students.length === 0) {
+                await Session.findByIdAndDelete(sessionId);
+                cleanupSessionTimers(sessionId);
+                return;
+              }
+
+              if (freshSession.status === 'countdown' && freshSession.students.length < 2) {
+                freshSession.status = 'waiting';
+                cleanupCountdown(sessionId);
+                io.to(sessionId).emit('error', { message: 'পর্যাপ্ত প্রতিযোগী না থাকায় কাউন্টডাউন বাতিল হয়েছে।' });
+              }
+
+              await freshSession.save();
+              const populated = await Session.findById(sessionId).populate('questionId');
+              io.to(sessionId).emit('player_left', { playerName: userName, remainingPlayers: freshSession.students.length });
+              io.to(sessionId).emit('session_update', populated);
+
+            } else if (freshSession.status === 'active') {
+              // ── FIX: Don't remove — auto-submit [Disconnected] so every() stays valid ──
+              const studentIdx = freshSession.students.findIndex(s => s.studentId.toString() === userId.toString());
+              if (studentIdx !== -1 && !freshSession.students[studentIdx].answer) {
+                freshSession.students[studentIdx].answer    = '[Disconnected]';
+                freshSession.students[studentIdx].isCorrect = false;
+                freshSession.students[studentIdx].timeTaken = freshSession.questionId?.timeLimit || 60;
+                await freshSession.save();
+              }
+
+              io.to(sessionId).emit('player_left', {
+                playerName: userName,
+                remainingPlayers: freshSession.students.filter(s => !['[Left]', '[Disconnected]'].includes(s.answer)).length
+              });
+
+              // Check if all players have now answered / forfeited
+              const allDone = freshSession.students.every(s => s.answer !== '');
+              if (allDone) {
+                cleanupActiveTimer(sessionId);
+                await completeSession(freshSession, io);
+              } else {
+                const populated = await Session.findById(sessionId).populate('questionId');
+                io.to(sessionId).emit('session_update', populated);
+              }
             }
-
-            // Handle session changes based on remaining players
-            if (freshSession.status === 'countdown' && freshSession.students.length < 2) {
-              freshSession.status = 'waiting';
-              cleanupCountdown(sessionId);
-              io.to(sessionId).emit('error', { message: 'পর্যাপ্ত প্রতিযোগী না থাকায় কাউন্টডাউন বাতিল হয়েছে।' });
-            } else if (freshSession.status === 'active' && freshSession.students.length < 2) {
-              // Less than 2 remaining in an active session -> End session early
-              await endSessionEarly(freshSession, io);
-              return;
-            }
-
-            await freshSession.save();
-            const populatedSession = await Session.findById(sessionId).populate('questionId');
-            io.to(sessionId).emit('player_left', { playerName: userName, remainingPlayers: freshSession.students.length });
-            io.to(sessionId).emit('session_update', populatedSession);
 
           } catch (err) {
             console.error('Error handling grace period expiry:', err);

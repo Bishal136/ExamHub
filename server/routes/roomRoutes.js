@@ -222,7 +222,7 @@ router.post('/:roomId/leave', auth, async (req, res) => {
     const userId = req.user._id;
     const io = req.app.get('io');
 
-    const session = await Session.findById(roomId);
+    const session = await Session.findById(roomId).populate('questionId');
     if (!session) {
       return res.status(404).json({
         success: false,
@@ -257,19 +257,25 @@ router.post('/:roomId/leave', auth, async (req, res) => {
         io.to(roomId).emit('session_update', fresh);
       }
     } else if (session.status === 'active') {
-      // If leaving during active match, warn student, clear from session
-      session.students = session.students.filter(s => s.studentId.toString() !== userId.toString());
-
-      if (session.students.length === 0) {
-        await Session.findByIdAndDelete(roomId);
-      } else {
+      // ── FIX: Don't remove — mark as [Left] so every() stays valid ──────────
+      const studentIdx = session.students.findIndex(s => s.studentId.toString() === userId.toString());
+      if (studentIdx !== -1 && !session.students[studentIdx].answer) {
+        session.students[studentIdx].answer    = '[Left]';
+        session.students[studentIdx].isCorrect = false;
+        session.students[studentIdx].timeTaken = session.questionId?.timeLimit || 60;
         await session.save();
       }
 
       if (io) {
-        io.to(roomId).emit('player_left', { playerName: req.user.name, remainingPlayers: session.students.length });
+        io.to(roomId).emit('player_left', {
+          playerName: req.user.name,
+          remainingPlayers: session.students.filter(s => !['[Left]', '[Disconnected]'].includes(s.answer)).length
+        });
+
+
+
         const fresh = await Session.findById(roomId).populate('questionId');
-        io.to(roomId).emit('session_update', fresh);
+        if (fresh) io.to(roomId).emit('session_update', fresh);
       }
     }
 
