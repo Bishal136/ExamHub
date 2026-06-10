@@ -5,6 +5,7 @@ import {
   RefreshCw, Check, X, ShieldAlert, Sparkles, UserX, UserCheck, Key, 
   HelpCircle, Percent, Clock, AlertTriangle, ListFilter, Upload, Loader 
 } from 'lucide-react';
+import BulkQuestionUpload from './BulkQuestionUpload';
 
 const AdminDashboard = () => {
   const { user, getAuthHeaders, API_URL } = useApp();
@@ -44,6 +45,10 @@ const AdminDashboard = () => {
   }, [activeTab]);
 
   const fetchData = async () => {
+    if (activeTab === 'bulk-upload') {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const headers = getAuthHeaders();
@@ -363,6 +368,20 @@ const AdminDashboard = () => {
               <Play className="w-4.5 h-4.5" />
               রিয়েল-টাইম সেশন কন্ট্রোল
             </button>
+
+            {(user.role === 'super_admin' || user.role === 'content_admin') && (
+              <button
+                onClick={() => setActiveTab('bulk-upload')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+                  activeTab === 'bulk-upload'
+                    ? 'bg-indigo-600 text-white shadow-md'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <Upload className="w-4.5 h-4.5" />
+                বাল্ক আপলোড
+              </button>
+            )}
 
             {user.role === 'super_admin' && (
               <button
@@ -934,6 +953,10 @@ const AdminDashboard = () => {
                     কনফিগারেশন সেভ করুন
                   </button>
                 </form>
+              )}
+
+              {activeTab === 'bulk-upload' && (
+                <BulkQuestionUpload showBanner={showBanner} />
               )}
 
             </div>

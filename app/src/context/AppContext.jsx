@@ -3,8 +3,8 @@ import { io } from 'socket.io-client';
 
 const AppContext = createContext();
 
-const API_URL = 'http://localhost:5000/api';
-const SOCKET_URL = 'http://localhost:5000';
+const API_URL = 'https://examhub-z4hd.onrender.com/api';
+const SOCKET_URL = 'https://examhub-z4hd.onrender.com';
 
 export const AppProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -82,7 +82,7 @@ export const AppProvider = ({ children }) => {
     socketInstance.on('session_complete', (completedSession) => {
       setActiveSession(completedSession);
       setMatchStatus('completed');
-      
+
       // Update user points and stats locally from completed session
       const myData = completedSession.students.find(s => s.studentId === user._id);
       if (myData && myData.pointsAwarded) {

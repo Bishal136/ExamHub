@@ -1,0 +1,11 @@
+{
+  "questionPatterns": ["প্রশ্ন", "প্রঃ", "Q\\."],
+  "optionPatterns": ["\\(ক\\)", "\\(খ\\)", "\\(গ\\)", "\\(ঘ\\)"],
+  "answerPatterns": ["উত্তর:", "উত্তরঃ", "Ans:"],
+  "subjectMapping": {
+    "পদার্থ": "Physics",
+    "রসায়ন": "Chemistry",
+    "জীব": "Biology",
+    "গণিত": "Math"
+  }
+}
