@@ -11,8 +11,16 @@ const UserSchema = new mongoose.Schema({
   totalSolved: { type: Number, default: 0 },
   avatar: { type: String, default: 'avatar1' },
   avatarUrl: { type: String, default: '' },
-  role: { type: String, enum: ['student', 'super_admin', 'content_admin', 'moderator'], default: 'student' },
+  role: { type: String, enum: ['student', 'admin', 'super_admin', 'content_admin', 'moderator'], default: 'student' },
+  status: { type: String, enum: ['active', 'suspended', 'banned'], default: 'active' },
   isActive: { type: Boolean, default: true },
+  notifications: [{
+    title: { type: String, required: true },
+    message: { type: String, required: true },
+    type: { type: String, default: 'info' }, // 'info', 'warning', 'success', 'danger'
+    read: { type: Boolean, default: false },
+    createdAt: { type: Date, default: Date.now }
+  }],
   activityLog: [{
     action: { type: String },
     timestamp: { type: Date, default: Date.now },

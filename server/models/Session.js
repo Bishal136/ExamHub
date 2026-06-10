@@ -13,7 +13,7 @@ const SessionSchema = new mongoose.Schema({
     pointsAwarded: { type: Number, default: 0 },
     rank: { type: Number, default: null } // 1, 2, 3 etc.
   }],
-  status: { type: String, enum: ['waiting', 'active', 'completed'], default: 'waiting' },
+  status: { type: String, enum: ['waiting', 'countdown', 'active', 'completed'], default: 'waiting' },
   maxStudents: { type: Number, default: 4 },
   startedAt: { type: Date },
   completedAt: { type: Date },

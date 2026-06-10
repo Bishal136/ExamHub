@@ -6,6 +6,7 @@ import Dashboard from './components/student/Dashboard';
 import QuestionRoom from './components/student/QuestionRoom';
 import LeaderBoard from './components/common/LeaderBoard';
 import Profile from './components/student/Profile';
+import AdminDashboard from './components/admin/AdminDashboard';
 import { Loader } from 'lucide-react';
 
 const AppContent = () => {
@@ -37,6 +38,10 @@ const AppContent = () => {
         return <LeaderBoard />;
       case 'profile':
         return <Profile />;
+      case 'admin':
+        // Only non-student roles can reach AdminDashboard
+        if (user.role === 'student') return <Dashboard />;
+        return <AdminDashboard />;
       default:
         return <Dashboard />;
     }

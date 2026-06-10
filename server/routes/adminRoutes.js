@@ -1,15 +1,17 @@
 import express from 'express';
 import { auth } from '../middleware/auth.js';
-import { isAdmin, authorizeRoles } from '../middleware/adminAuth.js';
+import { requireSuperAdmin, requireContentAdmin, requireModerator, requireAnyAdmin } from '../middleware/roleAuth.js';
 import User from '../models/User.js';
 import Question from '../models/Question.js';
 import Session from '../models/Session.js';
 import Config, { getGlobalConfig } from '../models/Config.js';
+import questionAdminRoutes from './admin/questionRoutes.js';
+import studentAdminRoutes from './admin/studentRoutes.js';
 
 const router = express.Router();
 
 // 1. Dashboard Overview Stats
-router.get('/dashboard/stats', auth, isAdmin, async (req, res) => {
+router.get('/dashboard/stats', auth, requireAnyAdmin, async (req, res) => {
   try {
     const totalStudents = await User.countDocuments({ role: 'student' });
     const activeStudents = await User.countDocuments({ role: 'student', isActive: true });
@@ -105,208 +107,13 @@ router.get('/dashboard/stats', auth, isAdmin, async (req, res) => {
   }
 });
 
-// 2. Question Management CRUD
-// GET all questions (Admin view - unmasked answers)
-router.get('/questions', auth, isAdmin, async (req, res) => {
-  try {
-    const { subject, difficulty, status } = req.query;
-    const filter = {};
-    if (subject) filter.subject = subject;
-    if (difficulty) filter.difficulty = difficulty;
-    if (status) filter.status = status;
-
-    const questions = await Question.find(filter).sort({ createdAt: -1 });
-    res.json({ success: true, questions });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Server error: ' + err.message });
-  }
-});
-
-// POST Add new question (content_admin & super_admin)
-router.post('/questions', auth, authorizeRoles('super_admin', 'content_admin'), async (req, res) => {
-  try {
-    const { title, description, subject, chapter, topic, difficulty, timeLimit, options, correctAnswer, explanation, status } = req.body;
-    
-    if (!title || !description || !subject || !chapter || !options || options.length < 2 || !correctAnswer) {
-      return res.status(400).json({ success: false, message: 'Missing required question parameters' });
-    }
-
-    const newQuestion = new Question({
-      title,
-      description,
-      subject,
-      chapter,
-      topic: topic || 'General',
-      difficulty: difficulty || 'Medium',
-      timeLimit: timeLimit || 60,
-      options,
-      correctAnswer,
-      explanation: explanation || '',
-      status: status || 'published',
-      createdBy: req.user._id
-    });
-
-    await newQuestion.save();
-    res.status(201).json({ success: true, message: 'Question created successfully', question: newQuestion });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Question creation failed: ' + err.message });
-  }
-});
-
-// PUT Update question (content_admin & super_admin)
-router.put('/questions/:id', auth, authorizeRoles('super_admin', 'content_admin'), async (req, res) => {
-  try {
-    const { title, description, subject, chapter, topic, difficulty, timeLimit, options, correctAnswer, explanation, status } = req.body;
-    
-    const question = await Question.findById(req.params.id);
-    if (!question) {
-      return res.status(404).json({ success: false, message: 'Question not found' });
-    }
-
-    if (title) question.title = title;
-    if (description) question.description = description;
-    if (subject) question.subject = subject;
-    if (chapter) question.chapter = chapter;
-    if (topic) question.topic = topic;
-    if (difficulty) question.difficulty = difficulty;
-    if (timeLimit) question.timeLimit = timeLimit;
-    if (options) question.options = options;
-    if (correctAnswer) question.correctAnswer = correctAnswer;
-    if (explanation) question.explanation = explanation;
-    if (status) question.status = status;
-
-    await question.save();
-    res.json({ success: true, message: 'Question updated successfully', question });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Question update failed: ' + err.message });
-  }
-});
-
-// DELETE Question (super_admin only)
-router.delete('/questions/:id', auth, authorizeRoles('super_admin'), async (req, res) => {
-  try {
-    const question = await Question.findByIdAndDelete(req.params.id);
-    if (!question) {
-      return res.status(404).json({ success: false, message: 'Question not found' });
-    }
-    res.json({ success: true, message: 'Question deleted successfully' });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Question deletion failed: ' + err.message });
-  }
-});
-
-// PATCH Moderation Question status (moderator, content_admin & super_admin)
-router.patch('/questions/:id/status', auth, authorizeRoles('super_admin', 'content_admin', 'moderator'), async (req, res) => {
-  try {
-    const { status } = req.body;
-    if (!['draft', 'review', 'published'].includes(status)) {
-      return res.status(400).json({ success: false, message: 'Invalid status value' });
-    }
-    
-    const question = await Question.findById(req.params.id);
-    if (!question) {
-      return res.status(404).json({ success: false, message: 'Question not found' });
-    }
-    
-    question.status = status;
-    await question.save();
-    res.json({ success: true, message: `Question status updated to ${status}`, question });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Status update failed: ' + err.message });
-  }
-});
-
-// 3. Student Management
-// GET all students (moderators & super_admins)
-router.get('/students', auth, authorizeRoles('super_admin', 'moderator'), async (req, res) => {
-  try {
-    const students = await User.find({ role: 'student' }).select('-password').sort({ points: -1 });
-    res.json({ success: true, students });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Server error: ' + err.message });
-  }
-});
-
-// PATCH Student status - Suspend/Activate (super_admin & moderator)
-router.patch('/students/:id/status', auth, authorizeRoles('super_admin', 'moderator'), async (req, res) => {
-  try {
-    const { isActive } = req.body;
-    if (typeof isActive !== 'boolean') {
-      return res.status(400).json({ success: false, message: 'isActive must be a boolean' });
-    }
-    
-    const student = await User.findById(req.params.id);
-    if (!student || student.role !== 'student') {
-      return res.status(404).json({ success: false, message: 'Student user not found' });
-    }
-    
-    student.isActive = isActive;
-    
-    // Log activity
-    student.activityLog.push({
-      action: isActive ? 'Account Activated' : 'Account Suspended',
-      details: { updatedBy: req.user.name }
-    });
-    
-    await student.save();
-    res.json({ success: true, message: `Student account ${isActive ? 'activated' : 'suspended'} successfully`, student });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Status change failed: ' + err.message });
-  }
-});
-
-// POST Adjust student points manually (super_admin only)
-router.post('/students/:id/points', auth, authorizeRoles('super_admin'), async (req, res) => {
-  try {
-    const { points, reason } = req.body;
-    if (typeof points !== 'number') {
-      return res.status(400).json({ success: false, message: 'Points value must be a number' });
-    }
-    
-    const student = await User.findById(req.params.id);
-    if (!student || student.role !== 'student') {
-      return res.status(404).json({ success: false, message: 'Student user not found' });
-    }
-    
-    student.points = Math.max(0, student.points + points);
-    
-    // Log activity
-    student.activityLog.push({
-      action: 'Points Adjusted Manually',
-      details: { pointsAdjusted: points, reason: reason || 'N/A', updatedBy: req.user.name }
-    });
-    
-    await student.save();
-    res.json({ success: true, message: `Successfully adjusted points by ${points}`, student });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Points adjustment failed: ' + err.message });
-  }
-});
-
-// PATCH Reset Student password (super_admin only)
-router.patch('/students/:id/reset-password', auth, authorizeRoles('super_admin'), async (req, res) => {
-  try {
-    const student = await User.findById(req.params.id);
-    if (!student || student.role !== 'student') {
-      return res.status(404).json({ success: false, message: 'Student user not found' });
-    }
-    
-    student.password = 'password123'; // will be hashed by User pre-save hook
-    student.activityLog.push({
-      action: 'Password Reset by Admin',
-      details: { updatedBy: req.user.name }
-    });
-    
-    await student.save();
-    res.json({ success: true, message: 'Student password reset to default: password123' });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Password reset failed: ' + err.message });
-  }
-});
+// 2. Sub-routers delegation
+router.use('/questions', questionAdminRoutes);
+router.use('/students', studentAdminRoutes);
 
 // 4. Session Control
 // GET active and waiting sessions (moderator & super_admin)
-router.get('/sessions/active', auth, authorizeRoles('super_admin', 'moderator'), async (req, res) => {
+router.get('/sessions/active', auth, requireModerator, async (req, res) => {
   try {
     const sessions = await Session.find({ status: { $in: ['waiting', 'active'] } })
       .populate('questionId')
@@ -318,7 +125,7 @@ router.get('/sessions/active', auth, authorizeRoles('super_admin', 'moderator'),
 });
 
 // DELETE Force close/cancel session (super_admin & moderator)
-router.delete('/sessions/:id', auth, authorizeRoles('super_admin', 'moderator'), async (req, res) => {
+router.delete('/sessions/:id', auth, requireModerator, async (req, res) => {
   try {
     const session = await Session.findById(req.params.id);
     if (!session) {
@@ -346,7 +153,7 @@ router.delete('/sessions/:id', auth, authorizeRoles('super_admin', 'moderator'),
 
 // 5. System Settings Configuration (super_admin only)
 // GET configurations
-router.get('/settings', auth, authorizeRoles('super_admin'), async (req, res) => {
+router.get('/settings', auth, requireSuperAdmin, async (req, res) => {
   try {
     const config = await getGlobalConfig();
     res.json({ success: true, config });
@@ -356,7 +163,7 @@ router.get('/settings', auth, authorizeRoles('super_admin'), async (req, res) =>
 });
 
 // PUT Save configurations
-router.put('/settings', auth, authorizeRoles('super_admin'), async (req, res) => {
+router.put('/settings', auth, requireSuperAdmin, async (req, res) => {
   try {
     const { pointsSystem, sessionDefaults, features } = req.body;
     

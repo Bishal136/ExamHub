@@ -9,6 +9,7 @@ import questionRoutes from './routes/questionRoutes.js';
 import sessionRoutes from './routes/sessionRoutes.js';
 import leaderboardRoutes from './routes/leaderboardRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import roomRoutes from './routes/roomRoutes.js';
 import { initSocket } from './socket.js';
 import { seedDatabase } from './utils/seeder.js';
 
@@ -31,6 +32,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/questions', questionRoutes);
 app.use('/api/sessions', sessionRoutes);
+app.use('/api/rooms', roomRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
 app.use('/api/admin', adminRoutes);
 
@@ -55,8 +57,9 @@ mongoose.connect(MONGODB_URI)
     // Seed questions and users if empty
     await seedDatabase();
     
-    // Initialize WebSockets
-    initSocket(server);
+    // Initialize WebSockets and set on express app
+    const io = initSocket(server);
+    app.set('io', io);
     
     // Start Server
     server.listen(PORT, () => {
